@@ -5,6 +5,7 @@ import GLib from 'gi://GLib';
 
 import {
     detectApp,
+    isExpectedReadError,
     OTHER_APP,
     releaseApp,
 } from '../extension/manager/app_detection.js';
@@ -53,6 +54,18 @@ test('unreadable and gone processes are other apps, without an error', async () 
         GLib.log_set_writer_default();
     }
     equal(errors, [], 'logged errors');
+});
+
+test('a process that exits during the read is expected', () => {
+    // GIO has no code for ESRCH, which the kernel returns once the process
+    // is gone, and reports it as FAILED.
+    equal(Gio.io_error_from_errno(3), Gio.IOErrorEnum.FAILED, 'ESRCH');
+    const error = code => new GLib.Error(Gio.IOErrorEnum, code, 'read');
+    ok(isExpectedReadError(error(Gio.IOErrorEnum.FAILED)), 'ESRCH');
+    ok(isExpectedReadError(error(Gio.IOErrorEnum.NOT_FOUND)), 'ENOENT');
+    ok(isExpectedReadError(error(Gio.IOErrorEnum.PERMISSION_DENIED)), 'EACCES');
+    ok(!isExpectedReadError(error(Gio.IOErrorEnum.INVALID_DATA)), 'other code');
+    ok(!isExpectedReadError(new TypeError('bug')), 'a bug');
 });
 
 test('a process with libadwaita loaded is a libadwaita app', async () => {

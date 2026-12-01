@@ -73,6 +73,24 @@ export function releaseApp(pid) {
 }
 
 /**
+ * Check whether reading /proc/<pid>/maps failed for an expected reason: the
+ * process belongs to another user or a sandbox, or it exited before or
+ * during the read. An exited process gives ENOENT, or ESRCH once the read
+ * has started, which GIO reports as `FAILED` for lack of its own code.
+ *
+ * @param {unknown} e - The error thrown by the read.
+ * @returns {boolean}
+ */
+export function isExpectedReadError(e) {
+    return (
+        e instanceof GLib.Error &&
+        (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.PERMISSION_DENIED) ||
+            e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND) ||
+            e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.FAILED))
+    );
+}
+
+/**
  * Read /proc/<pid>/maps once and look for the toolkit markers.
  *
  * @param {number} pid - The process ID.
@@ -84,11 +102,7 @@ async function readAppInfo(pid, name) {
     try {
         marker = await findInFile(`/proc/${pid}/maps`, [...MAPS_MARKERS.keys()]);
     } catch (e) {
-        if (
-            e instanceof GLib.Error &&
-            (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.PERMISSION_DENIED) ||
-                e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
-        ) {
+        if (isExpectedReadError(e)) {
             logDebug(() => `Cannot read /proc maps for ${name}`);
         } else {
             logError(e);
